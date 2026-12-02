@@ -206,3 +206,19 @@ def test_cli_end_to_end_with_mocked_apis(monkeypatch, capsys):
     m.main()
     assert "Synced 1 ticketing/tickets records into HydraDB." in capsys.readouterr().out
     assert app_knowledge(responses.calls[-1].request)[0]["id"] == "merge-tickets-1"
+
+
+@responses.activate
+def test_retry_after_that_is_not_a_finite_number_falls_back_to_backoff(no_sleep):
+    responses.add(responses.POST, INGEST, status=503, headers={"Retry-After": "nan"})
+    responses.add(responses.POST, INGEST, json=ACCEPTED, status=202)
+    assert m.ingest_items(cfg(), [item()]) == 1
+    assert no_sleep == [1]
+
+
+@responses.activate
+def test_tls_errors_are_not_retried(no_sleep):
+    responses.add(responses.POST, INGEST, body=requests.exceptions.SSLError("bad certificate"))
+    with pytest.raises(requests.exceptions.SSLError):
+        m.ingest_items(cfg(), [item()])
+    assert len(responses.calls) == 1 and no_sleep == []

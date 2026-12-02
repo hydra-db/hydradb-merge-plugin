@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import sys
 import time
@@ -59,9 +60,11 @@ def _retry_wait(resp: requests.Response | None, attempt: int) -> float:
     wait: float = 2**attempt
     if resp is not None:
         try:
-            wait = float(resp.headers.get("Retry-After") or wait)
+            header = float(resp.headers.get("Retry-After") or wait)
         except ValueError:
-            pass  # an HTTP-date Retry-After: use the backoff
+            header = wait  # an HTTP-date Retry-After: use the backoff
+        if math.isfinite(header):
+            wait = header
     return min(max(wait, 0.0), MAX_WAIT_SECONDS)
 
 
@@ -75,8 +78,8 @@ def _request_with_retry(
     """
     Send a request, backing off on rate limits, server errors, and network errors.
 
-    A 429, a 5xx, a timeout, or a dropped connection is tried again, up to `retries`
-    more times. Any other error status is raised at once. HydraDB ingest is safe to
+    A 429, a 5xx, a timeout, or a dropped connection (not a TLS error) is tried
+    again, up to `retries` more times. Any other error status is raised at once. HydraDB ingest is safe to
     send again: each item has a stable id, so a repeat replaces the same source.
 
     arg : http (requests.Session) - Session used for the request.
@@ -90,6 +93,8 @@ def _request_with_retry(
     for attempt in range(retries + 1):
         try:
             resp = http.request(method, url, **kwargs)
+        except requests.exceptions.SSLError:
+            raise  # a certificate problem does not go away on retry
         except (requests.ConnectionError, requests.Timeout):
             if attempt == retries:
                 raise
