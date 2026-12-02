@@ -78,8 +78,9 @@ def _request_with_retry(
     """
     Send a request, backing off on rate limits, server errors, and network errors.
 
-    A 429, a 5xx, a timeout, or a dropped connection (not a TLS error) is tried
-    again, up to `retries` more times. Any other error status is raised at once. HydraDB ingest is safe to
+    A 429, a 5xx, a timeout, or a dropped connection (also one cut in the middle
+    of the response body; not a TLS error) is tried again, up to `retries` more
+    times. Any other error status is raised at once. HydraDB ingest is safe to
     send again: each item has a stable id, so a repeat replaces the same source.
 
     arg : http (requests.Session) - Session used for the request.
@@ -95,7 +96,7 @@ def _request_with_retry(
             resp = http.request(method, url, **kwargs)
         except requests.exceptions.SSLError:
             raise  # a certificate problem does not go away on retry
-        except (requests.ConnectionError, requests.Timeout):
+        except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError):
             if attempt == retries:
                 raise
             time.sleep(_retry_wait(None, attempt))

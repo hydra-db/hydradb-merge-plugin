@@ -222,3 +222,12 @@ def test_tls_errors_are_not_retried(no_sleep):
     with pytest.raises(requests.exceptions.SSLError):
         m.ingest_items(cfg(), [item()])
     assert len(responses.calls) == 1 and no_sleep == []
+
+
+@responses.activate
+def test_a_response_cut_mid_body_is_retried_with_the_same_batch(no_sleep):
+    responses.add(responses.POST, INGEST, body=requests.exceptions.ChunkedEncodingError("connection closed mid-body"))
+    responses.add(responses.POST, INGEST, json=ACCEPTED, status=202)
+    assert m.ingest_items(cfg(), [item("7")]) == 1
+    sent = [app_knowledge(c.request) for c in responses.calls]
+    assert len(sent) == 2 and sent[0] == sent[1]
