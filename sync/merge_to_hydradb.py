@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -14,6 +15,9 @@ import requests
 MERGE_BASE = "https://api.merge.dev/api"
 HYDRADB_BASE = "https://api.hydradb.com"
 MAX_ITEM_CHARS = 8000
+MAX_ID_BYTES = 100  # HydraDB rejects the whole batch when one source id is longer
+RETRIES = 4
+MAX_WAIT_SECONDS = 30.0
 
 
 @dataclass
@@ -44,30 +48,57 @@ def _merge_headers(cfg: MergeConfig) -> dict[str, str]:
     }
 
 
-def _get_with_retry(
+def _retry_wait(resp: requests.Response | None, attempt: int) -> float:
+    """
+    Pick how long to wait before the next try.
+
+    arg : resp (requests.Response or None) - The failed response, or None after a network error.
+    arg : attempt (int) - Zero-based number of the failed try.
+    return : seconds (float) - Retry-After when it is a number of seconds, else 2**attempt; at most 30.
+    """
+    wait: float = 2**attempt
+    if resp is not None:
+        try:
+            wait = float(resp.headers.get("Retry-After") or wait)
+        except ValueError:
+            pass  # an HTTP-date Retry-After: use the backoff
+    return min(max(wait, 0.0), MAX_WAIT_SECONDS)
+
+
+def _request_with_retry(
     http: requests.Session,
+    method: str,
     url: str,
-    headers: dict[str, str],
-    params: dict[str, Any] | None,
-    retries: int = 4,
+    retries: int = RETRIES,
+    **kwargs: Any,
 ) -> requests.Response:
     """
-    GET a Merge URL, backing off on rate limits and transient server errors.
+    Send a request, backing off on rate limits, server errors, and network errors.
+
+    A 429, a 5xx, a timeout, or a dropped connection is tried again, up to `retries`
+    more times. Any other error status is raised at once. HydraDB ingest is safe to
+    send again: each item has a stable id, so a repeat replaces the same source.
 
     arg : http (requests.Session) - Session used for the request.
-    arg : url (string) - Absolute URL to fetch.
-    arg : headers (dict) - Request headers.
-    arg : params (dict or None) - Query parameters, or None for a cursor URL.
+    arg : method (string) - HTTP method.
+    arg : url (string) - Absolute URL.
     arg : retries (int) - Maximum number of backoff retries.
+    arg : kwargs (dict) - Passed to requests (headers, params, files, ...).
     return : response (requests.Response) - The successful response.
     """
+    kwargs.setdefault("timeout", 30)
     for attempt in range(retries + 1):
-        resp = http.get(url, headers=headers, params=params, timeout=30)
+        try:
+            resp = http.request(method, url, **kwargs)
+        except (requests.ConnectionError, requests.Timeout):
+            if attempt == retries:
+                raise
+            time.sleep(_retry_wait(None, attempt))
+            continue
         if resp.status_code == 429 or resp.status_code >= 500:
             if attempt == retries:
                 resp.raise_for_status()
-            wait = float(resp.headers.get("Retry-After") or (2**attempt))
-            time.sleep(min(wait, 30))
+            time.sleep(_retry_wait(resp, attempt))
             continue
         resp.raise_for_status()
         return resp
@@ -99,7 +130,7 @@ def fetch_records(
     if modified_after:
         params["modified_after"] = modified_after
     while url:
-        resp = _get_with_retry(http, url, _merge_headers(cfg), params)
+        resp = _request_with_retry(http, "GET", url, headers=_merge_headers(cfg), params=params)
         body = resp.json()
         for record in body.get("results", []):
             yield record
@@ -116,6 +147,12 @@ def record_to_item(record: dict[str, Any], model: str) -> dict[str, Any]:
     return : item (dict) - A HydraDB knowledge item with a stable id.
     """
     rid = str(record.get("id") or record.get("remote_id") or "")
+    source_id = f"merge-{model}-{rid}"
+    if len(source_id.encode()) > MAX_ID_BYTES:
+        digest = hashlib.sha256(source_id.encode()).hexdigest()[:40]
+        source_id = f"merge-{model}-{digest}"
+        if len(source_id.encode()) > MAX_ID_BYTES:
+            source_id = f"merge-{digest}"
     title = (
         record.get("name")
         or record.get("subject")
@@ -127,7 +164,7 @@ def record_to_item(record: dict[str, Any], model: str) -> dict[str, Any]:
     if len(text) > MAX_ITEM_CHARS:
         text = text[: MAX_ITEM_CHARS - 1] + "…"
     return {
-        "id": f"merge-{model}-{rid}",
+        "id": source_id,
         "title": str(title)[:120],
         "content": {"text": text},
         "infer": True,
@@ -153,7 +190,9 @@ def ingest_items(
     sent = 0
     for start in range(0, len(items), batch_size):
         batch = items[start : start + batch_size]
-        resp = http.post(
+        resp = _request_with_retry(
+            http,
+            "POST",
             f"{cfg.base_url}/context/ingest",
             headers={"Authorization": f"Bearer {cfg.api_key}", "API-Version": "2"},
             files={
@@ -162,11 +201,10 @@ def ingest_items(
                 "type": (None, "knowledge"),
                 "app_knowledge": (None, json.dumps(batch)),
             },
-            timeout=30,
         )
-        resp.raise_for_status()
         body = resp.json()
-        results = body.get("results")
+        data = body.get("data") if isinstance(body.get("data"), dict) else {}
+        results = data.get("results", body.get("results"))
         if isinstance(results, list) and results:
             failed = [r for r in results if r.get("status") == "failed" or r.get("error") or r.get("error_code")]
             sent += len(batch) - len(failed)
@@ -206,14 +244,35 @@ def sync(
     return ingest_items(hydradb, items)
 
 
+USAGE = """usage: merge-sync [category] [model]
+
+Sync one Merge model into HydraDB knowledge. category and model default to
+MERGE_CATEGORY / MERGE_MODEL, then ticketing / tickets.
+
+Required environment: MERGE_API_KEY, MERGE_ACCOUNT_TOKEN, HYDRADB_API_KEY,
+HYDRADB_DATABASE. Optional: HYDRADB_COLLECTION, MERGE_MODIFIED_AFTER.
+"""
+
+REQUIRED_ENV = ("MERGE_API_KEY", "MERGE_ACCOUNT_TOKEN", "HYDRADB_API_KEY", "HYDRADB_DATABASE")
+
+
 def main() -> None:
     """
     Run a sync from environment variables and command-line arguments.
 
-    return : none (None) - Prints the number of records synced.
+    return : none (None) - Prints the number of records synced. Exits 2 when a
+        required environment variable is missing.
     """
-    category = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("MERGE_CATEGORY", "ticketing")
-    model = sys.argv[2] if len(sys.argv) > 2 else os.environ.get("MERGE_MODEL", "tickets")
+    args = sys.argv[1:]
+    if args and args[0] in ("-h", "--help"):
+        print(USAGE, end="")
+        sys.exit(0)
+    missing = [name for name in REQUIRED_ENV if not os.environ.get(name)]
+    if missing:
+        print(f"merge-sync: set {', '.join(missing)}\n\n{USAGE}", end="", file=sys.stderr)
+        sys.exit(2)
+    category = args[0] if len(args) > 0 else os.environ.get("MERGE_CATEGORY", "ticketing")
+    model = args[1] if len(args) > 1 else os.environ.get("MERGE_MODEL", "tickets")
     merge = MergeConfig(
         api_key=os.environ["MERGE_API_KEY"],
         account_token=os.environ["MERGE_ACCOUNT_TOKEN"],
