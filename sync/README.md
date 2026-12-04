@@ -5,6 +5,11 @@ ATS, accounting, file storage) into [HydraDB](https://hydradb.com) knowledge.
 
 ## Install and run
 
+Version 0.2.0 is not on PyPI yet. `pip install merge-hydradb` installs 0.1.0,
+which does not have the `merge-sync` command. Until 0.2.0 is on PyPI, replace
+the `pip install` line below with:
+`pip install "merge-hydradb @ git+https://github.com/hydra-db/hydradb-merge-plugin.git@main#subdirectory=sync"`.
+
 HydraDB ingest goes through the HydraDB TypeScript SDK, which runs on Node.js.
 Install Node.js 22 or later, then install the pinned SDK once per user (the
 HydraDB CrewAI, LangChain and Hermes plugins use the same install):
