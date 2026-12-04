@@ -25,19 +25,31 @@ agent or app to query.
 
 ## Quick start
 
+HydraDB ingest goes through the HydraDB TypeScript SDK, which runs on Node.js.
+Install Node.js 22 or later, then install the pinned SDK once per user. The
+HydraDB CrewAI, LangChain and Hermes plugins use the same install.
+
 ```bash
-pip install -e sync/
+npm install --prefix "$HOME/.hydradb/python-plugins" --save-exact @hydradb/sdk@2.1.8
+pip install "merge-hydradb>=0.2.0"
 
 export MERGE_API_KEY=...          # Merge production API key
 export MERGE_ACCOUNT_TOKEN=...    # the linked account to pull from
 export HYDRADB_API_KEY=...        # from the HydraDB dashboard
-export HYDRADB_DATABASE=...       # target database (tenant)
+export HYDRADB_DATABASE=...       # target database
 
-python sync/merge_to_hydradb.py ticketing tickets
+merge-sync ticketing tickets
 ```
 
 The two positional arguments are the Merge **category** and **model**. They
-default to `ticketing` and `tickets`.
+default to `ticketing` and `tickets`. `merge-sync --help` shows the settings.
+
+To work on the code, install the SDK as above, install from a checkout, and run the tests:
+
+```bash
+pip install -e "sync/[test]"
+python -m pytest
+```
 
 ## What it does
 
@@ -45,8 +57,12 @@ default to `ticketing` and `tickets`.
   more, selected by category and model.
 - **Incremental.** Pass `MERGE_MODIFIED_AFTER` (ISO 8601) to pull only records
   changed since the last run.
-- **Resilient.** Backs off on rate limits and transient errors, and caps
-  per-item text so a single large record can't blow up an ingest.
+- **Resilient.** Merge requests and HydraDB ingest requests are tried again on
+  HTTP 429, 5xx, timeouts, and dropped connections (up to 4 retries with
+  backoff, `Retry-After` is used when it is a number of seconds). TLS errors
+  on Merge requests are not tried again. Other errors
+  stop the run. Per-item text is capped at 8,000 characters, and record ids
+  longer than HydraDB's 100-byte limit are shortened to a stable hash.
 - **Recall-ready.** Each record is normalized and ingested as HydraDB knowledge,
   so it comes back through the context API and graph queries.
 
@@ -57,8 +73,9 @@ default to `ticketing` and `tickets`.
 | `MERGE_API_KEY` | yes | Merge production API key. |
 | `MERGE_ACCOUNT_TOKEN` | yes | Token for the linked account to sync. |
 | `HYDRADB_API_KEY` | yes | HydraDB API key from the dashboard. |
-| `HYDRADB_DATABASE` | yes | Target HydraDB database (tenant). |
-| `HYDRADB_COLLECTION` | no | Sub-tenant scope within the database. |
+| `HYDRADB_DATABASE` | yes | Target HydraDB database. |
+| `HYDRADB_COLLECTION` | no | Collection inside the database. |
+| `HYDRADB_BASE_URL` | no | HydraDB API URL. Default `https://api.hydradb.com`. |
 | `MERGE_CATEGORY` | no | Default category when no argument is given. |
 | `MERGE_MODEL` | no | Default model when no argument is given. |
 | `MERGE_MODIFIED_AFTER` | no | ISO 8601 cutoff for an incremental pull. |

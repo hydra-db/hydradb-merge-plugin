@@ -11,7 +11,7 @@ alongside Merge's other connectors.
 | Remote, public HTTPS, completes MCP `initialize` | `https://mcp.hydradb.com/mcp` - OK |
 | Protocol revision `2025-03-26` or `2024-11-05` | negotiates **both** |
 | Static secret auth (one bearer token / API key) | `Authorization: Bearer <HYDRADB_API_KEY>` |
-| Server identity | `hydradb-mcp` 1.5.1, `tools` capability |
+| Server identity | `hydradb-mcp`, `tools` capability |
 
 The one wrinkle: the server needs the target database via an `X-HydraDB-Database`
 header. Merge Agent Handler supports **up to 20 non-secret `headers`** on every
