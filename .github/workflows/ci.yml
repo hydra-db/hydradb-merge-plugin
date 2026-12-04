@@ -24,6 +24,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install the HydraDB TypeScript SDK (ingest runs it through Node)
+        run: npm install --prefix "$HOME/.hydradb/python-plugins" --save-exact @hydradb/sdk@2.1.8
       # Install the package (not editable), so the tests run against what pip installs.
       - run: python -m pip install "./sync[test]"
       - run: python -m pytest

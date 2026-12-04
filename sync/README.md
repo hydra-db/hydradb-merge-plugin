@@ -5,7 +5,12 @@ ATS, accounting, file storage) into [HydraDB](https://hydradb.com) knowledge.
 
 ## Install and run
 
+HydraDB ingest goes through the HydraDB TypeScript SDK, which runs on Node.js.
+Install Node.js 22 or later, then install the pinned SDK once per user (the
+HydraDB CrewAI, LangChain and Hermes plugins use the same install):
+
 ```bash
+npm install --prefix "$HOME/.hydradb/python-plugins" --save-exact @hydradb/sdk@2.1.8
 pip install "merge-hydradb>=0.2.0"
 
 export MERGE_API_KEY=...          # Merge production API key

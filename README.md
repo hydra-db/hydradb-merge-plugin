@@ -25,7 +25,12 @@ agent or app to query.
 
 ## Quick start
 
+HydraDB ingest goes through the HydraDB TypeScript SDK, which runs on Node.js.
+Install Node.js 22 or later, then install the pinned SDK once per user. The
+HydraDB CrewAI, LangChain and Hermes plugins use the same install.
+
 ```bash
+npm install --prefix "$HOME/.hydradb/python-plugins" --save-exact @hydradb/sdk@2.1.8
 pip install "merge-hydradb>=0.2.0"
 
 export MERGE_API_KEY=...          # Merge production API key
@@ -39,7 +44,7 @@ merge-sync ticketing tickets
 The two positional arguments are the Merge **category** and **model**. They
 default to `ticketing` and `tickets`. `merge-sync --help` shows the settings.
 
-To work on the code, install from a checkout and run the tests:
+To work on the code, install the SDK as above, install from a checkout, and run the tests:
 
 ```bash
 pip install -e "sync/[test]"
@@ -54,7 +59,8 @@ python -m pytest
   changed since the last run.
 - **Resilient.** Merge requests and HydraDB ingest requests are tried again on
   HTTP 429, 5xx, timeouts, and dropped connections (up to 4 retries with
-  backoff, `Retry-After` is used when it is a number of seconds). Other errors
+  backoff, `Retry-After` is used when it is a number of seconds). TLS errors
+  on Merge requests are not tried again. Other errors
   stop the run. Per-item text is capped at 8,000 characters, and record ids
   longer than HydraDB's 100-byte limit are shortened to a stable hash.
 - **Recall-ready.** Each record is normalized and ingested as HydraDB knowledge,
@@ -69,6 +75,7 @@ python -m pytest
 | `HYDRADB_API_KEY` | yes | HydraDB API key from the dashboard. |
 | `HYDRADB_DATABASE` | yes | Target HydraDB database. |
 | `HYDRADB_COLLECTION` | no | Collection inside the database. |
+| `HYDRADB_BASE_URL` | no | HydraDB API URL. Default `https://api.hydradb.com`. |
 | `MERGE_CATEGORY` | no | Default category when no argument is given. |
 | `MERGE_MODEL` | no | Default model when no argument is given. |
 | `MERGE_MODIFIED_AFTER` | no | ISO 8601 cutoff for an incremental pull. |
