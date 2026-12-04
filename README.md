@@ -25,13 +25,18 @@ agent or app to query.
 
 ## Quick start
 
+> **Release status.** This README is for version 0.2.0. Version 0.2.0 is not
+> on PyPI yet. `pip install merge-hydradb` installs 0.1.0, an older version
+> that does not have the `merge-sync` command. Until 0.2.0 is on PyPI, install
+> from GitHub as shown below.
+
 HydraDB ingest goes through the HydraDB TypeScript SDK, which runs on Node.js.
 Install Node.js 22 or later, then install the pinned SDK once per user. The
 HydraDB CrewAI, LangChain and Hermes plugins use the same install.
 
 ```bash
 npm install --prefix "$HOME/.hydradb/python-plugins" --save-exact @hydradb/sdk@2.1.8
-pip install "merge-hydradb>=0.2.0"
+pip install "merge-hydradb @ git+https://github.com/hydra-db/hydradb-merge-plugin.git@main#subdirectory=sync"
 
 export MERGE_API_KEY=...          # Merge production API key
 export MERGE_ACCOUNT_TOKEN=...    # the linked account to pull from
@@ -43,6 +48,9 @@ merge-sync ticketing tickets
 
 The two positional arguments are the Merge **category** and **model**. They
 default to `ticketing` and `tickets`. `merge-sync --help` shows the settings.
+
+When 0.2.0 is on PyPI, `pip install "merge-hydradb>=0.2.0"` replaces the
+GitHub install.
 
 To work on the code, install the SDK as above, install from a checkout, and run the tests:
 
