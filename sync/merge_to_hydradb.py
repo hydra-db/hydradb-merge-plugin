@@ -311,6 +311,12 @@ def _ingest_with_retry(cfg: HydraDBConfig, batch: list[dict[str, Any]], retries:
         except HydraDBError as err:
             if not err.retryable or attempt == retries:
                 raise
+            try:
+                requested_wait = float(err.retry_after or 0)
+            except ValueError:
+                requested_wait = 0.0
+            if math.isfinite(requested_wait) and requested_wait > MAX_WAIT_SECONDS:
+                raise
             time.sleep(_retry_wait(err.retry_after, attempt))
     raise RuntimeError("unreachable")
 
