@@ -72,6 +72,11 @@ def test_ingest_sends_scope_and_knowledge_through_the_sdk(hydradb, cfg):
     assert hydradb.sent()[0]["id"] == "merge-tickets-5"
 
 
+def test_ingest_names_the_plugin_and_its_version(hydradb, cfg):
+    m.ingest_items(cfg, [item("5")])
+    assert hydradb.calls[0]["client"] == f"hydradb-merge-plugin/{md.version('merge-hydradb')}"
+
+
 def test_no_collection_sends_no_collection_field(hydradb, cfg):
     m.ingest_items(cfg, [item()])
     assert "collection" not in hydradb.calls[0]["fields"]
