@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
+from importlib import metadata
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -31,14 +32,22 @@ SDK_VERSION = "2.1.8"
 SDK_DIR = Path.home() / ".hydradb" / "python-plugins" / "node_modules" / "@hydradb" / "sdk"
 SDK_INSTALL = f'npm install --prefix "$HOME/.hydradb/python-plugins" --save-exact @hydradb/sdk@{SDK_VERSION}'
 
+try:
+    __version__ = metadata.version("merge-hydradb")
+except metadata.PackageNotFoundError:  # running from a source tree that is not installed
+    __version__ = "0+unknown"
+
+# Every request names this plugin, so the API counts it as plugin traffic and not as the SDK's.
+CLIENT_HEADERS = {"X-HydraDB-Client": f"hydradb-merge-plugin/{__version__}"}
+
 # One ingest call through the SDK. Reads {token, baseUrl, timeoutInSeconds,
-# request} on stdin and writes {data} or {error, status, retryAfter, transient}.
+# headers, request} on stdin and writes {data} or {error, status, retryAfter, transient}.
 # The SDK does not retry (maxRetries 0): ingest_items decides.
 _SDK_BRIDGE = r"""
 const { HydraDBClient, HydraDBTimeoutError, serialization } = require(process.argv[1]);
 const { readFileSync } = require("node:fs");
-const { token, baseUrl, timeoutInSeconds, request } = JSON.parse(readFileSync(0, "utf8"));
-const client = new HydraDBClient({ token, baseUrl, timeoutInSeconds, maxRetries: 0 });
+const { token, baseUrl, timeoutInSeconds, headers, request } = JSON.parse(readFileSync(0, "utf8"));
+const client = new HydraDBClient({ token, baseUrl, timeoutInSeconds, maxRetries: 0, headers });
 const message = (e, fallback) =>
   typeof e?.message !== "string" ? fallback : typeof e.code === "string" ? `${e.code}: ${e.message}` : e.message;
 client.context.ingest(request).then(
@@ -259,6 +268,7 @@ def _sdk_ingest(cfg: HydraDBConfig, batch: list[dict[str, Any]]) -> dict[str, An
         "token": cfg.api_key,
         "baseUrl": cfg.base_url,
         "timeoutInSeconds": INGEST_TIMEOUT_SECONDS,
+        "headers": CLIENT_HEADERS,
         "request": {
             "database": cfg.database,
             "collection": cfg.collection or None,
