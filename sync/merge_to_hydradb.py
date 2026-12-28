@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -25,10 +26,9 @@ RETRIES = 4
 MAX_WAIT_SECONDS = 30.0
 INGEST_TIMEOUT_SECONDS = 30
 
-# HydraDB calls go through the HydraDB TypeScript SDK, run by Node. 2.1.8 keeps
-# the app_knowledge ingest field. The CrewAI, LangChain and Hermes plugins use
-# the same install.
-SDK_VERSION = "2.1.8"
+# HydraDB calls go through the HydraDB TypeScript SDK, run by Node. The
+# CrewAI, LangChain and Hermes plugins use the same install.
+SDK_VERSION = "2.1.11"  # the version the install command names
 SDK_DIR = Path.home() / ".hydradb" / "python-plugins" / "node_modules" / "@hydradb" / "sdk"
 SDK_INSTALL = f'npm install --prefix "$HOME/.hydradb/python-plugins" --save-exact @hydradb/sdk@{SDK_VERSION}'
 
@@ -72,6 +72,15 @@ client.context.ingest(request).then(
   },
 ).then((out) => process.stdout.write(JSON.stringify(out), () => process.exit(0)));
 """
+
+
+def _sdk_supported(sdk_version: Any) -> bool:
+    """True for 2.1.8, and for 2.1.11 or a later 2.x.
+
+    2.1.9 is refused: it drops the app_knowledge field of an ingest without an error.
+    """
+    match = re.fullmatch(r"2\.(\d+)\.(\d+)", str(sdk_version))
+    return sdk_version == "2.1.8" or (match is not None and (int(match[1]), int(match[2])) >= (1, 11))
 
 
 class HydraDBError(RuntimeError):
@@ -262,7 +271,7 @@ def _sdk_ingest(cfg: HydraDBConfig, batch: list[dict[str, Any]]) -> dict[str, An
         version = json.loads((SDK_DIR / "package.json").read_text(encoding="utf-8"))["version"]
     except (OSError, ValueError, KeyError, TypeError):
         version = None
-    if version != SDK_VERSION:
+    if not _sdk_supported(version):
         raise HydraDBError(f"Install the HydraDB TypeScript SDK with: {SDK_INSTALL}")
     payload = {
         "token": cfg.api_key,

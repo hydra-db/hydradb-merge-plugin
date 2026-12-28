@@ -70,7 +70,7 @@ jobs:
         with:
           node-version: "22"
       - name: Install the HydraDB TypeScript SDK (ingest runs it through Node)
-        run: npm install --prefix "$HOME/.hydradb/python-plugins" --save-exact @hydradb/sdk@2.1.8
+        run: npm install --prefix "$HOME/.hydradb/python-plugins" --save-exact @hydradb/sdk@2.1.11
       - name: Test the built wheel
         run: |
           python -m venv /tmp/wheel-venv
