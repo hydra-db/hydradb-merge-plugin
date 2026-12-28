@@ -11,7 +11,7 @@ HydraDB CrewAI, LangChain and Hermes plugins use the same install):
 
 ```bash
 npm install --prefix "$HOME/.hydradb/python-plugins" --save-exact @hydradb/sdk@2.1.11
-pip install "merge-hydradb>=0.2.0"
+pip install "merge-hydradb>=0.2.1"
 
 export MERGE_API_KEY=...          # Merge production API key
 export MERGE_ACCOUNT_TOKEN=...    # the linked account to pull from
