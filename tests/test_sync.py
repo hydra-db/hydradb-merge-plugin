@@ -48,7 +48,7 @@ def test_console_script_merge_sync_runs_main():
 
 def test_package_metadata_is_complete():
     meta = md.metadata("merge-hydradb")
-    assert meta["Version"] == "0.2.0"
+    assert meta["Version"] == "0.2.1"
     assert meta["License-Expression"] == "MIT"
     assert meta["Author-email"]
     assert "merge-sync" in (meta["Description"] or meta.get_payload() or "")
@@ -257,3 +257,14 @@ def test_merge_reads_retry_a_response_cut_mid_body(no_sleep):
     responses.add(responses.GET, MERGE_TICKETS, json={"results": [{"id": "1"}], "next": None})
     assert [r["id"] for r in m.fetch_records(m.MergeConfig("mk", "mt"), "ticketing", "tickets")] == ["1"]
     assert no_sleep == [1]
+
+
+@pytest.mark.parametrize(
+    ("sdk_version", "supported"),
+    [("2.1.8", True), ("2.1.11", True), ("2.2.0", True), ("2.10.0", True)]
+    + [(v, False) for v in ("2.1.7", "2.1.9", "2.1.10", "3.0.0", "2.2.0-beta.1", None)],
+)
+def test_supported_sdk_versions(sdk_version, supported):
+    from merge_to_hydradb import _sdk_supported
+
+    assert _sdk_supported(sdk_version) is supported
